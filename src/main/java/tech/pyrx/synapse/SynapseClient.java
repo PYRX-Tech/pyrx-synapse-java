@@ -14,9 +14,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.LongConsumer;
 
@@ -113,8 +115,19 @@ public class SynapseClient implements AutoCloseable {
         return BulkContactResponse.fromMap(resp);
     }
 
+    /**
+     * Sends a transactional email. When the params carry no idempotency key (null or
+     * empty), a UUID v4 is generated once for this call and reused on every retry, so a
+     * retried request can never deliver the email twice. The caller's params are not
+     * modified: a reused SendParams instance gets a fresh key on every call.
+     */
     public SendResponse send(SendParams params) {
-        Map<String, Object> resp = request("POST", "/v1/send", params.toMap());
+        Map<String, Object> body = new HashMap<>(params.toMap());
+        Object key = body.get("idempotency_key");
+        if (!(key instanceof String) || ((String) key).isEmpty()) {
+            body.put("idempotency_key", UUID.randomUUID().toString());
+        }
+        Map<String, Object> resp = request("POST", "/v1/send", body);
         return SendResponse.fromMap(resp);
     }
 
