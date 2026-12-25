@@ -66,6 +66,29 @@ SendResponse send = client.send(
 );
 ```
 
+### Idempotent sends
+
+`client.send(...)` always sends an `idempotency_key`. If you do not set one (or set an empty string), the SDK generates a UUID v4 once per `send` call and reuses the same key on every automatic retry of that call, so a retried request after a 5xx or timeout cannot deliver the email twice. Your `SendParams` is never modified, and each call gets its own key, even when you reuse the same `SendParams` instance.
+
+To make a send idempotent across your own retries (for example a job queue that re-runs), pass your own stable key:
+
+```java
+client.send(
+    SendParams.builder()
+        .templateSlug("welcome")
+        .to(Map.of("email", "jane@example.com"))
+        .idempotencyKey("welcome-user_123")
+        .build()
+);
+```
+
+The server remembers a key for 24 hours per workspace and environment. Within that window a repeat with the same key and body returns the first result (header `Idempotent-Replayed: true`) and does not send again. Two error codes are never retried by the SDK and are thrown as `SynapseError` with `getCode()` set to the server code:
+
+- `409` `idempotency_in_progress` -- the first call with this key is still running; retry later.
+- `422` `idempotency_key_reused` -- the key was already used with a different body (thrown as `SynapseValidationError`).
+
+`track`, `identify` and the other methods do not generate a key.
+
 ## Sub-clients
 
 ### Contacts
